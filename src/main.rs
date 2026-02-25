@@ -50,18 +50,38 @@
 //   --- отказано в доступе
 fn main() {
     println!("Placeholder для экспериментов с cli");
+    let parsing_demo =
+        r#"[UserBackets{"user_id":"Bob","backets":[Backet{"asset_id":"milk","count":3,},],},]"#
+            .to_string();
+    if let Ok(announcements) = analysis::parse::just_parse_anouncements(parsing_demo) {
+        println!("Demo-parsed: {:?}\n", announcements);
+    }
 
-    let parsing_demo = r#"[UserBackets{"user_id":"Bob","backets":[Backet{"asset_id":"milk","count":3,},],},]"#.to_string();
-    let announcements = analysis::parse::just_parse_anouncements(parsing_demo).unwrap();
-    println!("demo-parsed: {:?}", announcements);
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        eprintln!("Ошибка: Укажите путь к файлу логов.");
+        eprintln!("Использование: cargo run -- <путь_к_файлу>");
+        std::process::exit(1);
+    }
 
-    let args = std::env::args().collect::<Vec<_>>();
-    let filename = args[1].clone();
-    println!("Trying opening file '{}' from directory '{}'", filename, std::env::current_dir().unwrap().to_string_lossy());
-    let file: std::rc::Rc<std::cell::RefCell<Box<dyn analysis::MyReader>>> = std::rc::Rc::new(std::cell::RefCell::new(Box::new(std::fs::File::open(filename).unwrap())));
+    let filename = &args[1];
+    println!("Открытие файла: '{}'", filename);
+    println!(
+        "Текущая директория: '{}'",
+        std::env::current_dir().unwrap().display()
+    );
 
-    let logs = analysis::read_log(file.clone(), analysis::READ_MODE_ALL, vec![]);
-    println!("got logs:");
-    logs.iter().for_each(|parsed| println!("  {:?}", parsed));
+    let file = match std::fs::File::open(filename) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("Не удалось открыть файл: {}", e);
+            std::process::exit(1);
+        }
+    };
+    let logs = analysis::read_log(file, analysis::ReadMode::All, &[]);
+
+    println!("Получено логов: {}", logs.len());
+    for parsed in logs {
+        println!("  {:?}", parsed);
+    }
 }
-
