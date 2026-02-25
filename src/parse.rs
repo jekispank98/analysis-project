@@ -223,6 +223,7 @@ struct Delimited<Prefix, T, Suffix> {
     dest_parser: T,
     suffix_to_ignore: Suffix,
 }
+
 impl<Prefix, T, Suffix> Parser for Delimited<Prefix, T, Suffix>
 where
     Prefix: Parser,
@@ -230,29 +231,26 @@ where
     Suffix: Parser,
 {
     type Dest = T::Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
         let (remaining, _) = self.prefix_to_ignore.parse(input)?;
         let (remaining, result) = self.dest_parser.parse(remaining)?;
-        self.suffix_to_ignore
-            .parse(remaining)
-            .map(|(remaining, _)| (remaining, result))
+        let (remaining, _) = self.suffix_to_ignore.parse(remaining)?;
+        Ok((remaining, result))
     }
 }
-/// Конструктор [Delimited]
-fn delimited<Prefix, T, Suffix>(
-    prefix_to_ignore: Prefix,
-    dest_parser: T,
-    suffix_to_ignore: Suffix,
-) -> Delimited<Prefix, T, Suffix>
+
+/// Вспомогательная функция (конструктор) для удобства
+fn delimited<P, T, S>(prefix: P, parser: T, suffix: S) -> Delimited<P, T, S>
 where
-    Prefix: Parser,
+    P: Parser,
     T: Parser,
-    Suffix: Parser,
+    S: Parser,
 {
     Delimited {
-        prefix_to_ignore,
-        dest_parser,
-        suffix_to_ignore,
+        prefix_to_ignore: prefix,
+        dest_parser: parser,
+        suffix_to_ignore: suffix,
     }
 }
 /// Комбинатор-отображение. Парсит дочерним парсером, преобразует результат так,
@@ -262,15 +260,16 @@ struct Map<T, M> {
     parser: T,
     map: M,
 }
+
 impl<T: Parser, Dest: Sized, M: Fn(T::Dest) -> Dest> Parser for Map<T, M> {
     type Dest = Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        self.parser
-            .parse(input)
-            .map(|(remaining, pre_result)| (remaining, (self.map)(pre_result)))
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        let (remaining, pre_result) = self.parser.parse(input)?;
+        Ok((remaining, (self.map)(pre_result)))
     }
 }
-/// Конструктор [Map]
+
 fn map<T: Parser, Dest: Sized, M: Fn(T::Dest) -> Dest>(parser: T, map: M) -> Map<T, M> {
     Map { parser, map }
 }
@@ -281,18 +280,20 @@ struct Preceded<Prefix, T> {
     prefix_to_ignore: Prefix,
     dest_parser: T,
 }
+
 impl<Prefix, T> Parser for Preceded<Prefix, T>
 where
     Prefix: Parser,
     T: Parser,
 {
     type Dest = T::Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
         let (remaining, _) = self.prefix_to_ignore.parse(input)?;
         self.dest_parser.parse(remaining)
     }
 }
-/// Конструктор [Preceded]
+
 fn preceded<Prefix, T>(prefix_to_ignore: Prefix, dest_parser: T) -> Preceded<Prefix, T>
 where
     Prefix: Parser,
@@ -309,25 +310,24 @@ where
 struct All<T> {
     parser: T,
 }
+
 impl<A0, A1> Parser for All<(A0, A1)>
 where
     A0: Parser,
     A1: Parser,
 {
     type Dest = (A0::Dest, A1::Dest);
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        let (remaining, a0) = self.parser.0.parse(input)?;
-        self.parser
-            .1
-            .parse(remaining)
-            .map(|(remaining, a1)| (remaining, (a0, a1)))
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        let (input, a0) = self.parser.0.parse(input)?;
+        let (input, a1) = self.parser.1.parse(input)?;
+        Ok((input, (a0, a1)))
     }
 }
-/// Конструктор [All] для двух парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
+
 fn all2<A0: Parser, A1: Parser>(a0: A0, a1: A1) -> All<(A0, A1)> {
     All { parser: (a0, a1) }
 }
+
 impl<A0, A1, A2> Parser for All<(A0, A1, A2)>
 where
     A0: Parser,
@@ -335,42 +335,20 @@ where
     A2: Parser,
 {
     type Dest = (A0::Dest, A1::Dest, A2::Dest);
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        let (remaining, a0) = self.parser.0.parse(input)?;
-        let (remaining, a1) = self.parser.1.parse(remaining)?;
-        self.parser
-            .2
-            .parse(remaining)
-            .map(|(remaining, a2)| (remaining, (a0, a1, a2)))
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        let (input, a0) = self.parser.0.parse(input)?;
+        let (input, a1) = self.parser.1.parse(input)?;
+        let (input, a2) = self.parser.2.parse(input)?;
+        Ok((input, (a0, a1, a2)))
     }
 }
-/// Конструктор [All] для трёх парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
+
 fn all3<A0: Parser, A1: Parser, A2: Parser>(a0: A0, a1: A1, a2: A2) -> All<(A0, A1, A2)> {
     All {
         parser: (a0, a1, a2),
     }
 }
-impl<A0, A1, A2, A3> Parser for All<(A0, A1, A2, A3)>
-where
-    A0: Parser,
-    A1: Parser,
-    A2: Parser,
-    A3: Parser,
-{
-    type Dest = (A0::Dest, A1::Dest, A2::Dest, A3::Dest);
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        let (remaining, a0) = self.parser.0.parse(input)?;
-        let (remaining, a1) = self.parser.1.parse(remaining)?;
-        let (remaining, a2) = self.parser.2.parse(remaining)?;
-        self.parser
-            .3
-            .parse(remaining)
-            .map(|(remaining, a3)| (remaining, (a0, a1, a2, a3)))
-    }
-}
-/// Конструктор [All] для четырёх парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
+
 fn all4<A0: Parser, A1: Parser, A2: Parser, A3: Parser>(
     a0: A0,
     a1: A1,
@@ -381,6 +359,7 @@ fn all4<A0: Parser, A1: Parser, A2: Parser, A3: Parser>(
         parser: (a0, a1, a2, a3),
     }
 }
+
 /// Комбинатор, который вытаскивает значения из пары `"ключ":значение,`.
 /// Для простоты реализации, запятая всегда нужна в конце пары ключ-значение,
 /// простое '"ключ":значение' читаться не будет
@@ -392,25 +371,22 @@ struct KeyValue<T> {
         StripWhitespace<Tag>,
     >,
 }
-impl<T> Parser for KeyValue<T>
-where
-    T: Parser,
-{
+
+impl<T: Parser> Parser for KeyValue<T> {
     type Dest = T::Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
         self.parser.parse(input)
     }
 }
+
 /// Конструктор [KeyValue]
 fn key_value<T: Parser>(key: &'static str, value_parser: T) -> KeyValue<T> {
     KeyValue {
         parser: delimited(
-            all2(
-                strip_whitespace(quoted_tag(key)),
-                strip_whitespace(tag(":")),
-            ),
-            strip_whitespace(value_parser),
-            strip_whitespace(tag(",")),
+            all2(skip_ws(quoted_tag(key)), skip_ws(tag(":"))),
+            skip_ws(value_parser),
+            skip_ws(tag(",")),
         ),
     }
 }
@@ -422,30 +398,31 @@ fn key_value<T: Parser>(key: &'static str, value_parser: T) -> KeyValue<T> {
 struct Permutation<T> {
     parsers: T,
 }
+
 impl<A0, A1> Parser for Permutation<(A0, A1)>
 where
     A0: Parser,
     A1: Parser,
 {
     type Dest = (A0::Dest, A1::Dest);
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        match self.parsers.0.parse(input.clone()) {
-            Ok((remaining, a0)) => self
-                .parsers
-                .1
-                .parse(remaining)
-                .map(|(remaining, a1)| (remaining, (a0, a1))),
-            Err(()) => self.parsers.1.parse(input).and_then(|(remaining, a1)| {
-                self.parsers
-                    .0
-                    .parse(remaining)
-                    .map(|(remaining, a0)| (remaining, (a0, a1)))
-            }),
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        // Пробуем сначала A0, потом A1
+        if let Ok((remaining, a0)) = self.parsers.0.parse(input) {
+            if let Ok((remaining, a1)) = self.parsers.1.parse(remaining) {
+                return Ok((remaining, (a0, a1)));
+            }
         }
+
+        // Если не вышло, пробуем сначала A1, потом A0
+        // Здесь раньше был .clone(), теперь мы просто передаем тот же input (&str)
+        let (remaining, a1) = self.parsers.1.parse(input)?;
+        let (remaining, a0) = self.parsers.0.parse(remaining)?;
+
+        Ok((remaining, (a0, a1)))
     }
 }
-/// Конструктор [Permutation] для двух парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
+
 fn permutation2<A0: Parser, A1: Parser>(a0: A0, a1: A1) -> Permutation<(A0, A1)> {
     Permutation { parsers: (a0, a1) }
 }
@@ -456,72 +433,55 @@ where
     A2: Parser,
 {
     type Dest = (A0::Dest, A1::Dest, A2::Dest);
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        match self.parsers.0.parse(input.clone()) {
-            Ok((remaining, a0)) => match self.parsers.1.parse(remaining.clone()) {
-                Ok((remaining, a1)) => self
-                    .parsers
-                    .2
-                    .parse(remaining)
-                    .map(|(remaining, a2)| (remaining, (a0, a1, a2))),
-                Err(()) => self
-                    .parsers
-                    .2
-                    .parse(remaining.clone())
-                    .and_then(|(remaining, a2)| {
-                        self.parsers
-                            .1
-                            .parse(remaining)
-                            .map(|(remaining, a1)| (remaining, (a0, a1, a2)))
-                    }),
-            },
-            Err(()) => {
-                match self.parsers.1.parse(input.clone()) {
-                    Ok((remaining, a1)) => {
-                        match self.parsers.0.parse(remaining.clone()) {
-                            Ok((remaining, a0)) => self
-                                .parsers
-                                .2
-                                .parse(remaining)
-                                .map(|(remaining, a2)| (remaining, (a0, a1, a2))),
-                            Err(()) => self.parsers.2.parse(remaining.clone()).and_then(
-                                |(remaining, a2)| {
-                                    self.parsers
-                                        .0
-                                        .parse(remaining)
-                                        .map(|(remaining, a0)| (remaining, (a0, a1, a2)))
-                                },
-                            ),
-                        }
-                    }
-                    Err(()) => self
-                        .parsers
-                        .2
-                        .parse(input.clone())
-                        .and_then(|(remaining, a2)| {
-                            match self.parsers.0.parse(remaining.clone()) {
-                                Ok((remaining, a0)) => self
-                                    .parsers
-                                    .1
-                                    .parse(remaining)
-                                    .map(|(remaining, a1)| (remaining, (a0, a1, a2))),
-                                Err(()) => self.parsers.1.parse(remaining.clone()).and_then(
-                                    |(remaining, a1)| {
-                                        self.parsers
-                                            .0
-                                            .parse(remaining)
-                                            .map(|(remaining, a0)| (remaining, (a0, a1, a2)))
-                                    },
-                                ),
-                            }
-                        }),
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        let p0 = &self.parsers.0;
+        let p1 = &self.parsers.1;
+        let p2 = &self.parsers.2;
+
+        if let Ok((rem0, res0)) = p0.parse(input) {
+            if let Ok((rem1, res1)) = p1.parse(rem0) {
+                if let Ok((rem2, res2)) = p2.parse(rem1) {
+                    return Ok((rem2, (res0, res1, res2)));
+                }
+            }
+            if let Ok((rem2, res2)) = p2.parse(rem0) {
+                if let Ok((rem1, res1)) = p1.parse(rem2) {
+                    return Ok((rem1, (res0, res1, res2)));
                 }
             }
         }
+
+        if let Ok((rem1, res1)) = p1.parse(input) {
+            if let Ok((rem0, res0)) = p0.parse(rem1) {
+                if let Ok((rem2, res2)) = p2.parse(rem0) {
+                    return Ok((rem2, (res0, res1, res2)));
+                }
+            }
+            if let Ok((rem2, res2)) = p2.parse(rem1) {
+                if let Ok((rem0, res0)) = p0.parse(rem2) {
+                    return Ok((rem0, (res0, res1, res2)));
+                }
+            }
+        }
+
+        if let Ok((rem2, res2)) = p2.parse(input) {
+            if let Ok((rem0, res0)) = p0.parse(rem2) {
+                if let Ok((rem1, res1)) = p1.parse(rem0) {
+                    return Ok((rem1, (res0, res1, res2)));
+                }
+            }
+            if let Ok((rem1, res1)) = p1.parse(rem2) {
+                if let Ok((rem0, res0)) = p0.parse(rem1) {
+                    return Ok((rem0, (res0, res1, res2)));
+                }
+            }
+        }
+
+        Err(())
     }
 }
-/// Конструктор [Permutation] для трёх парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
+
 fn permutation3<A0: Parser, A1: Parser, A2: Parser>(
     a0: A0,
     a1: A1,
@@ -539,36 +499,38 @@ fn permutation3<A0: Parser, A1: Parser, A2: Parser>(
 struct List<T> {
     parser: T,
 }
+
 impl<T: Parser> Parser for List<T> {
     type Dest = Vec<T::Dest>;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        let mut remaining = input
-            .trim_start()
-            .strip_prefix('[')
-            .ok_or(())?
-            .trim_start()
-            .to_string();
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        // 1. Убираем пробелы и открывающую скобку
+        let mut remaining = input.trim_start().strip_prefix('[').ok_or(())?.trim_start();
+
         let mut result = Vec::new();
+
         while !remaining.is_empty() {
-            match remaining.strip_prefix(']') {
-                Some(remaining) => return Ok((remaining.trim_start().to_string(), result)),
-                None => {
-                    let (new_remaining, item) = self.parser.parse(remaining.to_string())?;
-                    let new_remaining = new_remaining
-                        .trim_start()
-                        .strip_prefix(',')
-                        .ok_or(())?
-                        .trim_start()
-                        .to_string();
-                    result.push(item);
-                    remaining = new_remaining;
-                }
+            if let Some(after_bracket) = remaining.strip_prefix(']') {
+                return Ok((after_bracket.trim_start(), result));
             }
+
+            // Парсим элемент списка
+            let (new_remaining, item) = self.parser.parse(remaining)?;
+
+            // После элемента ОБЯЗАТЕЛЬНО должна быть запятая (согласно условию)
+            remaining = new_remaining
+                .trim_start()
+                .strip_prefix(',')
+                .ok_or(())?
+                .trim_start();
+
+            result.push(item);
         }
-        Err(()) // строка кончилась, не закрыв скобку
+
+        Err(())
     }
 }
-/// Конструктор для [List]
+
 fn list<T: Parser>(parser: T) -> List<T> {
     List { parser }
 }
@@ -579,23 +541,18 @@ fn list<T: Parser>(parser: T) -> List<T> {
 struct Alt<T> {
     parser: T,
 }
+
 impl<A0, A1, Dest> Parser for Alt<(A0, A1)>
 where
     A0: Parser<Dest = Dest>,
     A1: Parser<Dest = Dest>,
 {
     type Dest = Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        if let Ok(ok) = self.parser.0.parse(input.clone()) {
-            return Ok(ok);
-        }
-        self.parser.1.parse(input)
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
     }
-}
-/// Конструктор [Alt] для двух парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
-fn alt2<Dest, A0: Parser<Dest = Dest>, A1: Parser<Dest = Dest>>(a0: A0, a1: A1) -> Alt<(A0, A1)> {
-    Alt { parser: (a0, a1) }
 }
 impl<A0, A1, A2, Dest> Parser for Alt<(A0, A1, A2)>
 where
@@ -604,28 +561,14 @@ where
     A2: Parser<Dest = Dest>,
 {
     type Dest = Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        // match вместо тут не подойдёт - нужно лениво
-        if let Ok(ok) = self.parser.0.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.1.parse(input.clone()) {
-            return Ok(ok);
-        }
-        self.parser.2.parse(input.clone())
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
+            .or_else(|_| self.parser.2.parse(input))
     }
 }
-/// Конструктор [Alt] для трёх парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
-fn alt3<Dest, A0: Parser<Dest = Dest>, A1: Parser<Dest = Dest>, A2: Parser<Dest = Dest>>(
-    a0: A0,
-    a1: A1,
-    a2: A2,
-) -> Alt<(A0, A1, A2)> {
-    Alt {
-        parser: (a0, a1, a2),
-    }
-}
+
 impl<A0, A1, A2, A3, Dest> Parser for Alt<(A0, A1, A2, A3)>
 where
     A0: Parser<Dest = Dest>,
@@ -634,35 +577,70 @@ where
     A3: Parser<Dest = Dest>,
 {
     type Dest = Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        if let Ok(ok) = self.parser.0.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.1.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.2.parse(input.clone()) {
-            return Ok(ok);
-        }
-        self.parser.3.parse(input.clone())
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
+            .or_else(|_| self.parser.2.parse(input))
+            .or_else(|_| self.parser.3.parse(input))
     }
 }
-/// Конструктор [Alt] для четырёх парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
-fn alt4<
-    Dest,
+
+impl<A0, A1, A2, A3, A4, Dest> Parser for Alt<(A0, A1, A2, A3, A4)>
+where
     A0: Parser<Dest = Dest>,
     A1: Parser<Dest = Dest>,
     A2: Parser<Dest = Dest>,
     A3: Parser<Dest = Dest>,
->(
-    a0: A0,
-    a1: A1,
-    a2: A2,
-    a3: A3,
-) -> Alt<(A0, A1, A2, A3)> {
-    Alt {
-        parser: (a0, a1, a2, a3),
+    A4: Parser<Dest = Dest>,
+{
+    type Dest = Dest;
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
+            .or_else(|_| self.parser.2.parse(input))
+            .or_else(|_| self.parser.3.parse(input))
+            .or_else(|_| self.parser.4.parse(input))
+    }
+}
+impl<A0, A1, A2, A3, A4, A5, Dest> Parser for Alt<(A0, A1, A2, A3, A4, A5)>
+where
+    A0: Parser<Dest = Dest>,
+    A1: Parser<Dest = Dest>,
+    A2: Parser<Dest = Dest>,
+    A3: Parser<Dest = Dest>,
+    A4: Parser<Dest = Dest>,
+    A5: Parser<Dest = Dest>,
+{
+    type Dest = Dest;
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
+            .or_else(|_| self.parser.2.parse(input))
+            .or_else(|_| self.parser.3.parse(input))
+            .or_else(|_| self.parser.4.parse(input))
+            .or_else(|_| self.parser.5.parse(input))
+    }
+}
+
+impl<A0, A1, A2, A3, A4, A5, A6, Dest> Parser for Alt<(A0, A1, A2, A3, A4, A5, A6)>
+where
+    A0: Parser<Dest = Dest>,
+    A1: Parser<Dest = Dest>,
+    A2: Parser<Dest = Dest>,
+    A3: Parser<Dest = Dest>,
+    A4: Parser<Dest = Dest>,
+    A5: Parser<Dest = Dest>,
+    A6: Parser<Dest = Dest>,
+{
+    type Dest = Dest;
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
+            .or_else(|_| self.parser.2.parse(input))
+            .or_else(|_| self.parser.3.parse(input))
+            .or_else(|_| self.parser.4.parse(input))
+            .or_else(|_| self.parser.5.parse(input))
+            .or_else(|_| self.parser.6.parse(input))
     }
 }
 impl<A0, A1, A2, A3, A4, A5, A6, A7, Dest> Parser for Alt<(A0, A1, A2, A3, A4, A5, A6, A7)>
@@ -677,58 +655,17 @@ where
     A7: Parser<Dest = Dest>,
 {
     type Dest = Dest;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
-        if let Ok(ok) = self.parser.0.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.1.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.2.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.3.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.4.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.5.parse(input.clone()) {
-            return Ok(ok);
-        }
-        if let Ok(ok) = self.parser.6.parse(input.clone()) {
-            return Ok(ok);
-        }
-        self.parser.7.parse(input.clone())
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+        self.parser.0.parse(input)
+            .or_else(|_| self.parser.1.parse(input))
+            .or_else(|_| self.parser.2.parse(input))
+            .or_else(|_| self.parser.3.parse(input))
+            .or_else(|_| self.parser.4.parse(input))
+            .or_else(|_| self.parser.5.parse(input))
+            .or_else(|_| self.parser.6.parse(input))
+            .or_else(|_| self.parser.7.parse(input))
     }
 }
-/// Конструктор [Alt] для восьми парсеров
-/// (в Rust нет чего-то, вроде variadic templates из C++)
-fn alt8<
-    Dest,
-    A0: Parser<Dest = Dest>,
-    A1: Parser<Dest = Dest>,
-    A2: Parser<Dest = Dest>,
-    A3: Parser<Dest = Dest>,
-    A4: Parser<Dest = Dest>,
-    A5: Parser<Dest = Dest>,
-    A6: Parser<Dest = Dest>,
-    A7: Parser<Dest = Dest>,
->(
-    a0: A0,
-    a1: A1,
-    a2: A2,
-    a3: A3,
-    a4: A4,
-    a5: A5,
-    a6: A6,
-    a7: A7,
-) -> Alt<(A0, A1, A2, A3, A4, A5, A6, A7)> {
-    Alt {
-        parser: (a0, a1, a2, a3, a4, a5, a6, a7),
-    }
-}
-
 /// Комбинатор для применения дочернего парсера N раз
 /// (аналог `take` из `nom`)
 struct Take<T> {
