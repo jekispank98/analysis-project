@@ -64,14 +64,21 @@ fn main() {
         std::process::exit(1);
     }
 
-    let filename = &args[1];
+    let mut filename = args[1].clone();
+
+    if filename.starts_with("--") && !std::path::Path::new(&filename).exists() {
+        let candidate = &filename[2..];
+        if !candidate.is_empty() && std::path::Path::new(candidate).exists() {
+            filename = candidate.to_string();
+        }
+    }
     println!("Открытие файла: '{}'", filename);
     println!(
         "Текущая директория: '{}'",
         std::env::current_dir().unwrap().display()
     );
 
-    let file = match std::fs::File::open(filename) {
+    let file = match std::fs::File::open(&filename) {
         Ok(f) => f,
         Err(e) => {
             eprintln!("Не удалось открыть файл: {}", e);
