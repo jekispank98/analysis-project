@@ -17,6 +17,16 @@ trait Parsable: Sized {
 mod stdp {
     use super::Parser;
 
+    pub struct Byte;
+    impl Parser for Byte {
+        type Dest = u8;
+        fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
+            let mut chars = input.chars();
+            let c = chars.next().ok_or(())?;
+            Ok((chars.as_str(), c as u8))
+        }
+    }
+
     pub struct U32;
     impl Parser for U32 {
         type Dest = u32;
@@ -672,16 +682,20 @@ struct Take<T> {
     count: usize,
     parser: T,
 }
+
 impl<T: Parser> Parser for Take<T> {
     type Dest = Vec<T::Dest>;
-    fn parse(&self, input: String) -> Result<(String, Self::Dest), ()> {
+
+    fn parse<'a>(&self, input: &'a str) -> Result<(&'a str, Self::Dest), ()> {
         let mut remaining = input;
-        let mut result = Vec::new();
+        let mut result = Vec::with_capacity(self.count);
+
         for _ in 0..self.count {
-            let (new_remaining, new_result) = self.parser.parse(remaining)?;
-            result.push(new_result);
+            let (new_remaining, item) = self.parser.parse(remaining)?;
+            result.push(item);
             remaining = new_remaining;
         }
+
         Ok((remaining, result))
     }
 }
@@ -689,22 +703,23 @@ impl<T: Parser> Parser for Take<T> {
 fn take<T: Parser>(count: usize, parser: T) -> Take<T> {
     Take { count, parser }
 }
-
 const AUTHDATA_SIZE: usize = 1024;
 
 // подсказка: довольно много места на стэке
 /// Данные для авторизации
 #[derive(Debug, Clone, PartialEq)]
 pub struct AuthData([u8; AUTHDATA_SIZE]);
+
 impl Parsable for AuthData {
     type Parser = Map<Take<stdp::Byte>, fn(Vec<u8>) -> Self>;
+
     fn parser() -> Self::Parser {
         map(take(AUTHDATA_SIZE, stdp::Byte), |authdata| {
-            AuthData(authdata.try_into().unwrap_or([0; AUTHDATA_SIZE]))
+            let array = authdata.try_into().unwrap_or_else(|_| [0; AUTHDATA_SIZE]);
+            AuthData(array)
         })
     }
 }
-
 /// Конструкция 'либо-либо'
 enum Either<Left, Right> {
     Left(Left),
